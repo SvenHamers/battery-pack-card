@@ -2181,12 +2181,12 @@ class BatteryPackCard extends HTMLElement {
             <stop offset="1" stop-color="${color}" stop-opacity="0.55"/>
           </linearGradient>
         </defs>
-        <rect x="45" y="0"  width="40"  height="14"  rx="3"  fill="rgba(255,255,255,0.35)"/>
-        <rect x="5"  y="18" width="120" height="232" rx="10" fill="rgba(255,255,255,0.04)" stroke="rgba(255,255,255,0.3)" stroke-width="2.5"/>
+        <rect x="45" y="0"  width="40"  height="14"  rx="3"  style="fill:var(--primary-text-color,#fff);fill-opacity:0.35"/>
+        <rect x="5"  y="18" width="120" height="232" rx="10" style="fill:rgba(255,255,255,0.04);stroke:var(--primary-text-color,#fff);stroke-opacity:0.3" stroke-width="2.5"/>
         <rect x="11" y="${fillY}" width="108" height="${fillH}" rx="5" fill="url(#${gid})"/>
-        <text x="65" y="130" text-anchor="middle" fill="#fff" font-size="36" font-weight="700">${Math.round(soc)}%</text>
-        <text x="65" y="155" text-anchor="middle" fill="rgba(255,255,255,0.85)" font-size="11">${this._esc(capText)}</text>
-        <text x="65" y="172" text-anchor="middle" fill="rgba(255,255,255,0.65)" font-size="11">${this._esc(sohText)}</text>
+        <text x="65" y="130" text-anchor="middle" style="fill:var(--primary-text-color,#fff)" font-size="36" font-weight="700">${Math.round(soc)}%</text>
+        <text x="65" y="155" text-anchor="middle" style="fill:var(--primary-text-color,#fff);fill-opacity:0.85" font-size="11">${this._esc(capText)}</text>
+        <text x="65" y="172" text-anchor="middle" style="fill:var(--primary-text-color,#fff);fill-opacity:0.65" font-size="11">${this._esc(sohText)}</text>
       </svg>
       <svg class="battery-h" viewBox="0 0 300 76" preserveAspectRatio="xMidYMid meet" ${this._dataE(entityId)} aria-hidden="true">
         <defs>
