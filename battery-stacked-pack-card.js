@@ -141,6 +141,13 @@ const powerParts = (w, pu) => {
   const inW = pu === "W" || (pu === "auto" && Math.round(Math.abs(w)) < 1000);
   return inW ? [fmt(w, 0, true), "W"] : [fmt(w / 1000, 2, true), "kW"];
 };
+// A light theme, read from the card's text colour: dark text = light card.
+const lightTheme = (el) => {
+  const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(getComputedStyle(el).color || "");
+  if (!m) return false;
+  const [r, g, b] = m.slice(1, 4).map(Number);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.45;
+};
 const socColor = (s) => (s > 50 ? "var(--clr-green)" : s > 20 ? "var(--clr-orange)" : "var(--clr-red)");
 
 // Every pack's effective battery-pack-card config.
@@ -350,6 +357,8 @@ class BatteryStackedPackCard extends HTMLElement {
     if (!this._config || !this._cab) return;
     const sums = (this._sources || []).map((s) => s.summary());
     const c = this._config;
+    const haCard = this.shadowRoot.querySelector("ha-card");
+    if (haCard && this.isConnected) this.toggleAttribute("data-light", lightTheme(haCard));
     // No packs: a display-only card (e.g. the totals of several stacks).
     this._cab.hidden = !!this._incompatible || !this._packCfgs.length;
     this._rack.classList.toggle("no-packs", !this._packCfgs.length);
@@ -713,6 +722,13 @@ const CSS = `
     --clr-red: #ef5350; --clr-blue: #42a5f5; --clr-purple: #ab47bc; --clr-grey: #9e9e9e;
   }
   ha-card { display: block; padding: 18px 18px 14px; container-type: inline-size; }
+  /* Light theme: darker text colours for what sits on the card itself (the
+     header, alerts popover and legend). The packs and the bank display are
+     dark hardware and keep theirs. */
+  :host([data-light]) .s-head, :host([data-light]) .legend {
+    --clr-green: #2e7d32; --clr-amber: #a16800; --clr-orange: #d84315; --clr-red: #c62828; --clr-grey: #6b6b6b; --clr-own: #5e35b1;
+  }
+  :host([data-light]) .bpc-bell.is-warn .badge { color: #fff; }
   [data-entity] { cursor: pointer; }
   .s-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
   .s-title { font-size: 20px; font-weight: 600; letter-spacing: 0.3px; }
