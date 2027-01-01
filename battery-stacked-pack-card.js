@@ -31,8 +31,10 @@ const DEFAULTS = {
   show_legend: true,
   show_bank_display: true,   // the JK-style display on top of the cabinet
   bank_display_size: "full", // "full", or "compact": one slim line
+  bank_display_position: "top", // "top" = on top of the cabinet, "cabinet" = in the cabinet, as its first slot
+  show_power: false,         // each pack's power on its name row (a pack can set its own show_power)
   capacity_unit: "Ah",       // "Ah" or "kWh", for the display and, unless set there, the packs
-  power_unit: "kW",          // the display's power: "kW" (2 decimals), "W" (whole watts), or "auto": W below 1 kW
+  power_unit: "kW",          // the display's and the packs' power: "kW" (2 decimals), "W" (whole watts), or "auto": W below 1 kW
   // Bank totals for that display, each an entity or a template. Whatever is
   // left blank is worked out from the packs where that makes sense.
   entity_soc: "",
@@ -131,6 +133,14 @@ const ringGradient = (soc) => {
   if (soc >= 99) return `conic-gradient(${c} 0 100%)`;
   return `conic-gradient(${c} 0%, ${c} ${(soc * 0.6).toFixed(1)}%, ${tail} ${soc}%, #1c1c1c ${soc}% 100%)`;
 };
+const truthy = (v) => v === true || v === "true";
+const falsy = (v) => v === false || v === "false";
+// Power in kW with 2 decimals, in whole watts, or ("auto") in watts while it
+// rounds to under 1 kW. Returns [number text, unit].
+const powerParts = (w, pu) => {
+  const inW = pu === "W" || (pu === "auto" && Math.round(Math.abs(w)) < 1000);
+  return inW ? [fmt(w, 0, true), "W"] : [fmt(w / 1000, 2, true), "kW"];
+};
 const socColor = (s) => (s > 50 ? "var(--clr-green)" : s > 20 ? "var(--clr-orange)" : "var(--clr-red)");
 
 // Every pack's effective battery-pack-card config.
@@ -203,9 +213,10 @@ class BatteryStackedPackCard extends HTMLElement {
   }
 
   getCardSize() {
-    const n = (this._packCfgs || []).length;
+    const slot = this._slotOff || 0;
+    const n = (this._packCfgs || []).length + slot;
     const cols = this._config && this._config.layout === "stack" ? 1 : intOr(this._config && this._config.columns, 4);
-    return 2 + Math.ceil(n / cols) * 3 + (this._config && this._config.show_bank_display !== false ? 3 : 0);
+    return 2 + Math.ceil(n / cols) * 3 + (!slot && this._config && this._config.show_bank_display !== false ? 3 : 0);
   }
 
   // One headless battery-pack-card per pack does the entity work; see
@@ -294,7 +305,11 @@ class BatteryStackedPackCard extends HTMLElement {
     this._cab.addEventListener("click", (e) => {
       const path = e.composedPath();
       const box = path.find((n) => n.classList && n.classList.contains("box"));
-      if (!box) return;
+      if (!box) {
+        const t = path.find((n) => n.dataset && n.dataset.entity);
+        if (t) this._moreInfo(t.dataset.entity);
+        return;
+      }
       const i = Number(box.dataset.i);
       if (this._config.detail === "popup") this._showPopup(i);
       else this._toggleInline(i);
@@ -332,10 +347,14 @@ class BatteryStackedPackCard extends HTMLElement {
     this._rack.className = c.layout === "stack" ? "single" : "";
     this._rack.style.setProperty("--max-cols", c.layout === "stack" ? 1 : intOr(c.columns, 4));
     this._rack.style.setProperty("--box-min", `${intOr(c.box_min_width, 130)}px`);
-    this._cab.innerHTML = this._packCfgs.map((p, i) =>
+    // The bank display as the cabinet's first slot, in place of the bezel on
+    // top. Without packs there's no cabinet, so it stays on top.
+    this._slotOff = c.bank_display_position === "cabinet" && c.show_bank_display !== false && this._packCfgs.length ? 1 : 0;
+    this._cab.innerHTML = (this._slotOff ? `<div class="dslot" style="order:-1" hidden></div>` : "") + this._packCfgs.map((p, i) =>
       `<button type="button" class="box" data-i="${i}" style="order:${i * 2}" aria-expanded="false" title="${esc(p.name)}"></button>`,
     ).join("") + `<div class="bdetail"><div></div></div>`;
     this._boxes = [...this._cab.querySelectorAll(".box")];
+    this._dslot = this._cab.querySelector(".dslot");
     this._boxHtml = [];
     this._detail = this._cab.querySelector(".bdetail");
     this._headHtml = this._legendHtml = this._dispHtml = null;
@@ -362,7 +381,9 @@ class BatteryStackedPackCard extends HTMLElement {
     }
     this._boxes.forEach((box, i) => {
       const s = sums[i];
-      const cls = ["box", ...(s ? this._boxState(s) : []), i === minI ? "min" : i === maxI ? "max" : "", i === this._open ? "open" : ""]
+      const p = this._packCfgs[i];
+      const cls = ["box", ...(s ? this._boxState(s) : []), i === minI ? "min" : i === maxI ? "max" : "", i === this._open ? "open" : "",
+        falsy(p.show_hardware) ? "plain" : "", this._showPower(p) ? "pwr" : ""]
         .filter(Boolean).join(" ");
       if (box.className !== cls) box.className = cls;
       const html = this._boxInner(s, this._packCfgs[i]);
@@ -371,12 +392,15 @@ class BatteryStackedPackCard extends HTMLElement {
       box.style.setProperty("--sc", s && fin(s.soc) ? socColor(s.soc) : "var(--clr-grey)");
     });
 
-    const disp = this._incompatible ? "" : this._renderDisplay(sums);
+    const slot = !!this._dslot;
+    const disp = this._incompatible ? "" : this._renderDisplay(sums, slot);
     if (disp !== this._dispHtml) {
       this._dispHtml = disp;
-      this._disp.innerHTML = disp;
-      this._disp.hidden = !disp;
-      this._rack.classList.toggle("has-disp", !!disp);
+      const el = slot ? this._dslot : this._disp;
+      el.innerHTML = disp;
+      el.hidden = !disp;
+      this._disp.hidden = slot || !disp;
+      this._rack.classList.toggle("has-disp", !slot && !!disp);
     }
     const head = this._renderHead(sums);
     if (head !== this._headHtml) { this._headHtml = head; this._head.innerHTML = head; }
@@ -393,8 +417,26 @@ class BatteryStackedPackCard extends HTMLElement {
     return out;
   }
 
+  // A pack's own show_power wins over the card's.
+  _showPower(p) {
+    const v = p && p.show_power !== undefined && p.show_power !== "" ? p.show_power : this._config.show_power;
+    return truthy(v);
+  }
+
   _boxInner(s, p) {
     if (!s) return `<span class="screen"><span class="scr-big">…</span></span>`;
+    // show_hardware: false draws just the screen and the name, no terminals,
+    // switch, LEDs or ports: for a "virtual" pack such as a bank total.
+    const hw = !falsy(p.show_hardware);
+    let pwr = "";
+    if (this._showPower(p)) {
+      const w = fin(s.power) ? s.power : fin(s.voltage) && fin(s.current) ? s.voltage * s.current : null;
+      if (w !== null) {
+        const [n, u] = powerParts(w, this._config.power_unit);
+        const dir = Math.round(w) > 0 ? " chg" : Math.round(w) < 0 ? " dis" : "";
+        pwr = `<span class="ppower${dir}">${n}<span class="u">${u}</span></span>`;
+      }
+    }
     const big = s.soc !== null ? `${fmt(s.soc, 0)}%` : s.voltage !== null ? `${fmt(s.voltage, 1)}<small>V</small>` : "—";
     const line1 = [
       s.soc !== null && s.voltage !== null ? `${fmt(s.voltage, 1)}<span class="u">V</span>` : "",
@@ -406,21 +448,21 @@ class BatteryStackedPackCard extends HTMLElement {
     ].filter(Boolean).join(" ");
     const known = s.charge !== null || s.discharge !== null;
     const run = known ? !!(s.charge || s.discharge) : s.soc !== null || s.voltage !== null;
-    return `
+    return `${hw ? `
       <span class="term neg"></span><span class="term pos"></span>
       <span class="sign neg">−</span><span class="sign pos">+</span>
-      <span class="breaker"></span>
+      <span class="breaker"></span>` : ""}
       <span class="screen">
         <span class="scr-big">${big}</span>
         ${s.soc !== null ? `<span class="scr-bar"><i></i></span>` : ""}
         ${line1 ? `<span class="scr-line">${line1}</span>` : ""}
         ${line2 ? `<span class="scr-line">${line2}</span>` : ""}
       </span>
-      <span class="plabel">${esc(p.name)}</span>
+      ${pwr}<span class="plabel">${esc(p.name)}</span>${hw ? `
       <span class="pfoot">
         <span class="leds"><span><i class="run${run ? " on" : ""}"></i>RUN</span><span><i class="alm${s.alarm ? " on" : ""}"></i>ALM</span></span>
         <span class="ports"><i class="dry"></i><i></i><i></i></span>
-      </span>`;
+      </span>` : ""}`;
   }
 
   // Alerts: the stacked card owns them for all of its packs (the pack cards
@@ -464,7 +506,7 @@ class BatteryStackedPackCard extends HTMLElement {
   // otherwise from the packs where that adds up: voltage = the packs' mean
   // (they're in parallel), current and capacities = their sum, SOC = weighted
   // by capacity, cells / temperature = the extremes over all packs.
-  _renderDisplay(sums) {
+  _renderDisplay(sums, slot = false) {
     const c = this._config;
     if (c.show_bank_display === false) return "";
     const st = (this._hass && this._hass.states) || {};
@@ -563,6 +605,22 @@ class BatteryStackedPackCard extends HTMLElement {
       col(chg ? item("CHG:", chg[0], X.entity_charge, chg[1]) : "", dch ? item("DCH:", dch[0], X.entity_discharge, dch[1]) : ""),
     ].filter(Boolean);
     if (!top && !mid && !bot.length) return "";
+    if (slot) {
+      // In the cabinet: a pack-sized screen, the SOC ring on the left and
+      // the headline figures one per line on the right.
+      const row = (label, html, t) => (html === null ? "" : `<span class="c"${attrs(t)}><span class="k">${label}:</span><span class="v">${html}</span></span>`);
+      const rows = [
+        V ? row("Vtg", show(V, 2, "V"), V) : "",
+        PWR ? row("Pwr", pwrShow(pwrUnit), PWR) : "",
+        A ? row("Cur", show(A, 1, "A"), A) : "",
+        REM ? row("Rem", REM.text !== null ? esc(REM.text) : `${fmt(REM.n, capDec(REM.n || 0))}${capUnit}`, REM) : "",
+      ].join("");
+      return `<div class="jk slot">
+        ${SOC ? `<div class="ring sm"${attrs(SOC)}><span class="arc" style="background:${socN === null ? "#1c1c1c" : ringGradient(socN)}"></span><span class="pct">${SOC.text !== null ? esc(SOC.text) : `${fmt(socN === null ? NaN : socN, 0)}%`}</span></div>` : ""}
+        ${rows ? `<div class="rows">${rows}</div>` : ""}
+        ${alarms ? `<div class="alarmline"${attrs(X.entity_alarm)}>Alarm: <span class="v red">${esc(alarmText)}</span></div>` : ""}
+      </div>`;
+    }
     if (c.bank_display_size === "compact") {
       // Always the same shape: the SOC ring on the left, the four headline
       // figures 2 × 2 on the right as "Vtg: 53.39V", all scaling with the
@@ -651,7 +709,9 @@ class BatteryStackedPackCard extends HTMLElement {
   _placeDetail() {
     if (this._open < 0 || !this._detail) return;
     const cols = getComputedStyle(this._cab).gridTemplateColumns.split(" ").filter(Boolean).length || 1;
-    const rowEnd = Math.min(this._boxes.length - 1, Math.floor(this._open / cols) * cols + cols - 1);
+    // The display slot, when in the cabinet, takes the first cell.
+    const off = this._slotOff || 0, pos = this._open + off;
+    const rowEnd = Math.min(this._boxes.length + off - 1, Math.floor(pos / cols) * cols + cols - 1) - off;
     this._detail.style.order = String(rowEnd * 2 + 1);
   }
 
@@ -795,7 +855,41 @@ const CSS = `
   .ports { display: flex; gap: 1.6cqw; }
   .ports i { width: 6cqw; height: 4.4cqw; background: #0b0b0b; border: 1px solid #333; border-radius: 1px; }
   .ports i.dry { background: #3d9a4a; border-color: #2c6e35; }
-  @container (max-width: 115px) { .scr-line, .ports { display: none; } }
+  /* show_power: the pack's power on the left of its name row */
+  .ppower {
+    position: absolute; left: 6%; top: 66%; max-width: 40%;
+    font-size: 6.4cqw; line-height: 8.6cqw; font-weight: 700; font-variant-numeric: tabular-nums;
+    color: rgba(255,255,255,0.8); white-space: nowrap; overflow: hidden;
+  }
+  .ppower .u { opacity: 0.6; margin-left: 1px; font-size: 0.85em; }
+  .ppower.chg { color: #84fa5c; } .ppower.dis { color: var(--clr-orange); }
+  .box.pwr .plabel { max-width: 50%; line-height: 8.6cqw; }
+  /* show_hardware: false — just a screen and the name row */
+  .box.plain .screen { left: 6%; right: 6%; top: 7%; height: 60%; }
+  .box.plain .scr-big { font-size: 14cqw; }
+  .box.plain .scr-line { font-size: 6.2cqw; }
+  .box.plain .plabel, .box.plain .ppower { top: auto; bottom: 10%; }
+  @container (max-width: 115px) { .scr-line, .ports, .ppower { display: none; } .box.pwr .plabel { max-width: 62%; } }
+
+  /* bank_display_position: cabinet — the display as a pack-sized slot */
+  .dslot {
+    position: relative; aspect-ratio: 4 / 3; box-sizing: border-box; padding: 4%;
+    border-radius: 5px; display: grid; container-type: inline-size;
+    background: linear-gradient(170deg, #2b2b2b 0%, #1d1d1d 45%, #171717 100%);
+    border: 1px solid rgba(255,255,255,0.09);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.10), inset 5px 0 0 rgba(0,0,0,0.25), 0 3px 6px rgba(0,0,0,0.5);
+  }
+  .dslot[hidden] { display: none; }
+  .jk.slot { display: grid; grid-template-columns: auto 1fr; align-content: center; align-items: center; column-gap: 4cqw; row-gap: 3cqw; padding: 3cqw 4cqw; min-height: 0; }
+  .jk.slot .ring.sm { width: 36cqw; height: 36cqw; }
+  .jk.slot .ring.sm .arc { -webkit-mask: radial-gradient(farthest-side, transparent 72%, #000 73%);
+                                   mask: radial-gradient(farthest-side, transparent 72%, #000 73%); }
+  .jk.slot .ring.sm .pct { inset: 18%; font-size: 9cqw; }
+  .jk.slot .rows { display: grid; gap: 3cqw; min-width: 0; }
+  .jk.slot .c { display: flex; align-items: baseline; gap: 1.5cqw; min-width: 0; white-space: nowrap; }
+  .jk.slot .c .k { font-size: 6.2cqw; }
+  .jk.slot .c .v { margin: 0; font-size: 10.5cqw; line-height: 1.1; overflow: hidden; text-overflow: ellipsis; }
+  .jk.slot .alarmline { grid-column: 1 / -1; font-size: 6.2cqw; }
 
   /* The rack: the display bezel on top of the cabinet, both the same width.
      In single stack it's as wide as one pack plus the cabinet's padding. */
@@ -919,6 +1013,8 @@ const BANK_SCHEMA = [
       { name: "show_bank_display", selector: { boolean: {} } },
       { name: "capacity_unit", selector: { select: { mode: "dropdown", options: [{ value: "Ah", label: "Ah (charge)" }, { value: "kWh", label: "kWh (energy)" }] } } },
       { name: "bank_display_size", selector: { select: { mode: "dropdown", options: [{ value: "full", label: "Full" }, { value: "compact", label: "Compact (one line)" }] } } },
+      { name: "bank_display_position", selector: { select: { mode: "dropdown", options: [{ value: "top", label: "On top of the cabinet" }, { value: "cabinet", label: "In the cabinet (first slot)" }] } } },
+      { name: "show_power", selector: { boolean: {} } },
       { name: "power_unit", selector: { select: { mode: "dropdown", options: [{ value: "kW", label: "kW" }, { value: "W", label: "W" }, { value: "auto", label: "Auto (W below 1 kW)" }] } } },
       { name: "nominal_voltage", selector: { number: { min: 1, max: 1000, step: 0.1, mode: "box", unit_of_measurement: "V" } } },
       { name: "invert_current", selector: { boolean: {} } },
@@ -937,7 +1033,10 @@ const LABELS = {
   show_bank_display: "Show the bank display",
   capacity_unit: "Capacity shown in",
   bank_display_size: "Bank display",
-  power_unit: "Bank power shown in",
+  power_unit: "Power shown in",
+  bank_display_position: "Bank display position",
+  show_power: "Show each pack's power",
+  show_hardware: "Draw the case (terminals, switch, LEDs); off for a virtual pack such as a total",
   nominal_voltage: "Nominal voltage for kWh (blank = from the packs)",
   invert_current: "Invert current and power, for all packs and the bank",
   temp_include_mos: "Count the MOSFET in each pack's temperature and the temperature alert",
@@ -1063,6 +1162,8 @@ class BatteryStackedPackCardEditor extends HTMLElement {
     }
     this._packEditor.hass = this._hass;
     this._packEditor.setConfig(packs[i] || {});
+    this._lookForm.hass = this._hass;
+    this._lookForm.data = { show_hardware: !falsy((packs[i] || {}).show_hardware) };
   }
 
   _mount() {
@@ -1127,6 +1228,7 @@ class BatteryStackedPackCardEditor extends HTMLElement {
           <button type="button" data-act="dup">Duplicate</button>
           <button type="button" data-act="remove" class="danger">Remove</button>
         </div>
+        <div class="bspc-form-packlook"></div>
         <div class="bspc-pack-slot"></div>
       </div>`;
     this._tabs = this.querySelector(".bspc-tabs");
@@ -1143,6 +1245,22 @@ class BatteryStackedPackCardEditor extends HTMLElement {
       return f;
     };
     this._bankForm = form(".bspc-form-bank");
+    // This card's own per-pack options, above the pack card's editor.
+    this._lookForm = document.createElement("ha-form");
+    this._lookForm.computeLabel = (s) => LABELS[s.name] || s.name || "";
+    this._lookForm.schema = [{ name: "show_hardware", selector: { boolean: {} } }];
+    this._lookForm.addEventListener("value-changed", (ev) => {
+      ev.stopPropagation();
+      const i = this._tab, packs = [...this._config.packs];
+      if (i < 0 || !packs[i]) return;
+      const next = { ...packs[i] };
+      if (ev.detail.value.show_hardware === false) next.show_hardware = false;
+      else delete next.show_hardware;
+      packs[i] = next;
+      this._dispatch({ ...this._config, packs });
+      if (this._packEditor) this._packEditor.setConfig(next);
+    });
+    this.querySelector(".bspc-form-packlook").appendChild(this._lookForm);
     this.querySelector(".bspc-add-found").addEventListener("click", () => {
       if (this._found && this._found.length) this._setPacks([...this._config.packs, ...this._found]);
     });

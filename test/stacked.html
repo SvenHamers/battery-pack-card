@@ -34,6 +34,11 @@
     <label>Bank totals <select id="totals"><option value="all">SOC, V, A, Ah, W</option><option value="some">SOC + Ah only</option><option value="none">None set</option></select></label>
     <label>Pack entities <select id="pack"><option value="full">Full JK-style set</option><option value="min">Only SOC + voltage</option></select></label>
     <label>Alerts <select id="alerts"><option value="off">Not set</option><option value="on">On (mock automations)</option></select></label>
+    <label>Columns <input type="number" id="cols" min="1" max="8" value="4" style="width:3em"></label>
+    <label>Display <select id="pos"><option value="top">On top</option><option value="cabinet">In the cabinet</option><option value="off">Off</option></select></label>
+    <label>Pack power <select id="pwr"><option value="off">Off</option><option value="on">On</option></select></label>
+    <label>Power unit <select id="pu"><option value="kW">kW</option><option value="W">W</option><option value="auto">auto</option></select></label>
+    <label>Virtual total pack <select id="virt"><option value="off">Off</option><option value="plain">First, no case</option><option value="case">First, with case</option></select></label>
     <label>State <select id="dir"><option value="chg">Charging</option><option value="dis">Discharging</option></select></label>
   </div>
   <div class="stage"><div class="frame" id="frame"></div></div>
@@ -146,7 +151,15 @@
           layout: $("layout").value, detail: $("detail").value,
           pack_defaults: { cells: CELLS },
           packs: packs.map((p) => packConfig(p, $("pack").value)),
+          columns: +$("cols").value || 4, power_unit: $("pu").value,
         };
+        if ($("pos").value === "off") config.show_bank_display = false;
+        else if ($("pos").value === "cabinet") config.bank_display_position = "cabinet";
+        if ($("pwr").value === "on") config.show_power = true;
+        if ($("virt").value !== "off") config.packs.unshift(Object.assign({
+          name: "Gesamt", entity_soc: "sensor.bank_soc", entity_pack_voltage: "sensor.bank_v",
+          entity_current: "sensor.bank_i", entity_power: "sensor.bank_p",
+        }, $("virt").value === "plain" ? { show_hardware: false } : {}));
         if ($("totals").value === "all") Object.assign(config, {
           entity_soc: "sensor.bank_soc", entity_voltage: "sensor.bank_v",
           entity_current: "sensor.bank_i", entity_capacity_remaining: "sensor.bank_rem", entity_power: "sensor.bank_p",

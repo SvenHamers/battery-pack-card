@@ -410,10 +410,12 @@ Each pack's screen shows its SOC (with a bar), voltage, current, cell Δ and its
 | `detail`                    | string  | `inline`       | `inline`: the pack card opens under the tapped pack's row. `popup`: in a dialog with Prev / Next. |
 | `highlight_soc`             | bool    | `true`         | Red border on the lowest and green border on the highest SOC pack. `false` turns both off. In the editor: *Red / green border on lowest / highest SOC pack*. |
 | `show_legend`               | bool    | `true`         | Colour legend under the cabinet. |
+| `show_power`                | bool    | `false`        | Each pack's power on the left of its name row, green while charging and orange while discharging, in `power_unit`. From the pack's power entity, or voltage × current. A pack (or `pack_defaults`) can set its own `show_power`. |
 | `show_bank_display`         | bool    | `true`         | The bank display on top of the cabinet. |
+| `bank_display_position`     | string  | `top`          | `top`: the display sits on top of the cabinet. `cabinet`: it takes the cabinet's first slot, the size of a pack, with the SOC ring on the left and voltage, power, current and remaining capacity one per line on the right. Without packs it stays on top. |
 | `bank_display_size`         | string  | `full`         | `full`: the JK-style screen. `compact`: a slim strip, always the same shape: the SOC ring on the left, voltage, current, power and remaining capacity 2 × 2 on the right, scaling with the card's width; an alarm gets its own line underneath. |
 | `capacity_unit`             | string  | `Ah`           | `Ah` or `kWh`, for the display's Bat- and Rem-Capacity, and for the packs' own cards unless a pack (or `pack_defaults`) sets its own. kWh uses each pack's nominal voltage (see the pack card's `nominal_voltage`). |
-| `power_unit`                | string  | `kW`           | The display's power (Pwr): `kW` with 2 decimals, `W` in whole watts, or `auto`: watts while under 1 kW, kW from there on. Handy for small systems, where 85 W would otherwise read 0.08 kW. |
+| `power_unit`                | string  | `kW`           | The display's power (Pwr), and the packs' with `show_power`: `kW` with 2 decimals, `W` in whole watts, or `auto`: watts while under 1 kW, kW from there on. Handy for small systems, where 85 W would otherwise read 0.08 kW. |
 | `entity_soc`                | entity or template | — | Bank SOC, in the ring. Blank: worked out from the packs. |
 | `entity_voltage`            | entity or template | — | Bank voltage (Vtg). Blank: the packs' mean. |
 | `entity_current`            | entity or template | — | Bank current (Cur). Blank: the packs' sum. |
@@ -423,6 +425,8 @@ Each pack's screen shows its SOC (with a bar), voltage, current, cell Δ and its
 | `nominal_voltage`           | number  | —              | Voltage used to turn a bank capacity in Ah into kWh (with `capacity_unit: kWh`). Blank: the packs' mean nominal voltage, or without packs the bank voltage. |
 | `invert_current`            | bool    | `false`        | Flip the sign of current and power for all packs and for the bank's `entity_current` / `entity_power`, for a BMS that reports charging as negative. A pack (or `pack_defaults`) can still set its own. |
 | `temp_include_mos`          | bool    | `false`        | Count the MOSFET sensor in each pack's temperature, the bank display's warmest temperature and the temperature alert. A pack (or `pack_defaults`) can still set its own. |
+
+A pack can also set `show_hardware: false` (in the editor: *Draw the case* on the pack's tab) to be drawn without its terminals, switch, LEDs and ports, just its screen and name. That suits a "virtual" pack, for example one whose entities are the bank totals.
 
 The bank totals show on a **bank display** built into the top of the cabinet, styled after the JK BMS screen: voltage and current on top, the SOC in a ring next to the bank's total and remaining capacity, and below that the highest and lowest cell, the warmest temperature, the power in kW, the alarm state, the number of packs and the charge / discharge switches.
 
