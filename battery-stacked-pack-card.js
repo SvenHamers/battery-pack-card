@@ -18,7 +18,7 @@
  */
 
 (() => {
-const VERSION = "1.16.0";
+const VERSION = "1.16.1";
 if (customElements.get("battery-stacked-pack-card")) return;
 
 const DEFAULTS = {

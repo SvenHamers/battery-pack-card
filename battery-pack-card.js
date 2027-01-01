@@ -15,7 +15,7 @@
  * Click any element to open the matching entity's more-info dialog.
  */
 
-const VERSION = "1.16.0";
+const VERSION = "1.16.1";
 
 const DEFAULTS = {
   name: "",
