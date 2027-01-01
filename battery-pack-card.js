@@ -898,6 +898,20 @@ const alertsPopover = (status, sync, cfg, esc) => {
     <div class="st">Change them in the card's editor, under <i>Alerts</i>.</div>
   </div>`;
 };
+// A light theme, read from the text colour the card actually gets: dark text
+// means a light background. Works for any theme, with or without modes.
+const lightTheme = (el) => {
+  const m = /rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/.exec(getComputedStyle(el).color || "");
+  if (!m) return false;
+  const [r, g, b] = m.slice(1, 4).map(Number);
+  return (0.2126 * r + 0.7152 * g + 0.0722 * b) / 255 < 0.45;
+};
+// In a light theme the palette's text colours get darker shades, so amber,
+// green and orange text stays readable on white. The battery fill keeps the
+// bright colours (--fill-*).
+const LIGHT_PALETTE = `--clr-green: #2e7d32; --clr-amber: #a16800; --clr-orange: #d84315; --clr-red: #c62828;
+  --clr-blue: #1565c0; --clr-cyan: #00838f; --clr-purple: #8e24aa; --clr-grey: #6b6b6b; --clr-own: #5e35b1;`;
+
 const ALERTS_CSS = `
   .bpc-bellwrap { position: relative; display: flex; }
   .bpc-bell { position: relative; width: 30px; height: 30px; border-radius: 50%; border: 0; background: none; color: var(--secondary-text-color, #8a8a8a); opacity: 0.7; cursor: pointer; display: grid; place-items: center; padding: 0; }
@@ -917,9 +931,9 @@ const ALERTS_CSS = `
   .bpc-pop ul { list-style: none; margin: 4px 0; padding: 0; }
   .bpc-pop li { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-top: 1px solid rgba(127,127,127,0.18); }
   .bpc-pop .tag { font-size: 10.5px; font-weight: 700; padding: 1px 7px; border-radius: 9px; white-space: nowrap; }
-  .bpc-pop .tag.t-ok { color: #4caf50; background: rgba(76,175,80,0.13); } .bpc-pop .tag.t-warn { color: #ffc107; background: rgba(255,193,7,0.13); }
-  .bpc-pop .tag.t-alarm { color: #ef5350; background: rgba(239,83,80,0.15); } .bpc-pop .tag.t-off { color: #9e9e9e; background: rgba(158,158,158,0.12); }
-  .bpc-pop .tag.t-own { color: #b39ddb; background: rgba(179,157,219,0.12); }
+  .bpc-pop .tag.t-ok { color: var(--clr-green, #4caf50); background: rgba(76,175,80,0.13); } .bpc-pop .tag.t-warn { color: var(--clr-amber, #ffc107); background: rgba(255,193,7,0.13); }
+  .bpc-pop .tag.t-alarm { color: var(--clr-red, #ef5350); background: rgba(239,83,80,0.15); } .bpc-pop .tag.t-off { color: var(--clr-grey, #9e9e9e); background: rgba(158,158,158,0.12); }
+  .bpc-pop .tag.t-own { color: var(--clr-own, #b39ddb); background: rgba(179,157,219,0.12); }
 `;
 
 // One running sync per card at a time; again when what the card wants
@@ -1962,6 +1976,8 @@ class BatteryPackCard extends HTMLElement {
     if (!this._hass || !this._config) return;
     const cfg = this._config;
     const E = this._resolveEntities();
+    const haCard = this.shadowRoot && this.shadowRoot.querySelector("ha-card");
+    if (haCard && this.isConnected) this.toggleAttribute("data-light", lightTheme(haCard));
 
     const soc   = this._num(E.soc);
     const soh   = this._num(E.soh);
@@ -2069,7 +2085,7 @@ class BatteryPackCard extends HTMLElement {
     let powerDir = "idle", powerColor = "var(--clr-grey)";
     if (curA > 0.1)  { powerDir = "charging";    powerColor = "var(--clr-green)"; }
     if (curA < -0.1) { powerDir = "discharging"; powerColor = "var(--clr-orange)"; }
-    const socColor = soc > 50 ? "var(--clr-green)" : soc > 20 ? "var(--clr-orange)" : "var(--clr-red)";
+    const socColor = soc > 50 ? "var(--fill-green)" : soc > 20 ? "var(--fill-orange)" : "var(--fill-red)";
 
     // Stat tiles only for sensors that exist (issue #4): a BMS read over RS485
     // via the inverter often has no cycles, phase or balance current, and an
@@ -2307,7 +2323,13 @@ class BatteryPackCard extends HTMLElement {
         --clr-green:  #4caf50; --clr-amber:  #ffc107; --clr-orange: #ff9800;
         --clr-red:    #ef5350; --clr-blue:   #42a5f5; --clr-cyan:   #00bcd4;
         --clr-purple: #ab47bc; --clr-grey:   #9e9e9e;
+        --fill-green: #4caf50; --fill-orange: #ff9800; --fill-red: #ef5350;
+        --tile: rgba(255,255,255,0.035); --tile-hover: rgba(255,255,255,0.07);
       }
+      :host([data-light]) { ${LIGHT_PALETTE} --tile: rgba(0,0,0,0.035); --tile-t: rgba(0,0,0,0.035); --tile-hover: rgba(0,0,0,0.07); }
+      :host([data-light]) .cell::before, :host([data-light]) .cell::after { background: rgba(0,0,0,0.25); }
+      :host([data-light]) .cell-summary > span:hover { background: rgba(0,0,0,0.04); }
+      :host([data-light]) .bpc-bell.is-warn .badge { color: #fff; }
       ha-card { display: block; padding: 18px 18px 14px; }
       /* Layout follows the card's own width, not the viewport: in a horizontal
          stack a wide screen can still give each card a narrow column. */
@@ -2327,8 +2349,8 @@ class BatteryPackCard extends HTMLElement {
       .hero  { display:flex; gap: 16px; align-items: stretch; }
       .battery { flex: 0 0 130px; height: 250px; filter: drop-shadow(0 4px 12px rgba(0,0,0,0.25)); }
       .stats { flex: 1; display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-content: start; }
-      .stat  { padding: 8px 12px; background: rgba(255,255,255,0.035); border-left: 3px solid var(--clr-grey); border-radius: 7px; }
-      .stat:hover { background: rgba(255,255,255,0.07); }
+      .stat  { padding: 8px 12px; background: var(--tile); border-left: 3px solid var(--clr-grey); border-radius: 7px; }
+      .stat:hover { background: var(--tile-hover); }
       .stat-label { font-size: 10px; letter-spacing: 1.2px; opacity: 0.7; }
       .stat-value { font-size: 18px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
       /* Tiles may shrink below their text rather than push past the card edge
@@ -2424,8 +2446,8 @@ class BatteryPackCard extends HTMLElement {
       }
 
       .temps { display: grid; grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 5px; }
-      .temp  { padding: 8px 6px; background: rgba(255,255,255,0.03); border-radius: 7px; text-align: center; }
-      .temp:hover { background: rgba(255,255,255,0.07); }
+      .temp  { padding: 8px 6px; background: var(--tile-t, rgba(255,255,255,0.03)); border-radius: 7px; text-align: center; }
+      .temp:hover { background: var(--tile-hover); }
       .temp-label { font-size: 10px; opacity: 0.6; letter-spacing: 0.5px; }
       .temp-val   { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
 
